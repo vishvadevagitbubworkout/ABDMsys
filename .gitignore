@@ -6,5 +6,4 @@ __pycache__/
 dataset/
 dataset_backup*/
 data_generator/
-tests/
 reports/
