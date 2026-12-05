@@ -14,13 +14,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from agents.patient_retrieval_agent import retrieve_patient_records_for_agent
-from services.clinical_summarizer import (
-    MODEL as SUMMARY_MODEL,
-    ClinicalSummaryError,
-    summarize_patient_records,
-)
-from services.patient_record_service import PatientRecordRetrievalError
+from agents.health_workflow import run_health_workflow
+from services.clinical_summarizer import MODEL as SUMMARY_MODEL
 
 
 PATIENTS_FILE = PROJECT_ROOT / "dataset" / "patients.json"
@@ -214,31 +209,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
 
         try:
-            result = retrieve_patient_records_for_agent(
-                request["patient_id"], self.dataset_dir
-            )
-        except PatientRecordRetrievalError as error:
-            update_agent_request(
-                request["request_id"],
-                "failed",
-                self.database_file,
-                error=str(error),
-            )
-            self._send_json(
-                500,
-                {
-                    **request,
-                    "status": "failed",
-                    "error": str(error),
-                },
-            )
-            return
-
-        try:
-            timeline = summarize_patient_records(
-                request["patient_id"], result, SUMMARY_MODEL
-            )
-        except ClinicalSummaryError as error:
+            workflow = run_health_workflow(request["patient_id"])
+        except Exception as error:
             update_agent_request(
                 request["request_id"],
                 "failed",
@@ -251,10 +223,15 @@ class RequestHandler(BaseHTTPRequestHandler):
                     **request,
                     "status": "failed",
                     "error": str(error),
+                    "verification_status": "not_verified",
                 },
             )
             return
 
+        result = workflow["retrieval_result"]
+        timeline = workflow["timeline"]
+        verification = workflow["verification"]
+        reconciliation = workflow["reconciled_result"].get("reconciliation", {})
         public_result = {
             key: value
             for key, value in result.items()
@@ -262,11 +239,16 @@ class RequestHandler(BaseHTTPRequestHandler):
         }
         public_result["timeline"] = timeline
         public_result["summary_model"] = SUMMARY_MODEL
+        public_result["verification"] = verification
+        public_result["verification_status"] = (
+            "verified" if verification.get("verified") else "not_verified"
+        )
+        public_result["medication_conflicts"] = reconciliation.get("conflicts", [])
         public_result["summary_notice"] = (
-            "The local model selects and checks source facts; the app verifies "
-            "and renders exact recorded values. Not clinical advice."
-            if timeline
-            else "No records were available to summarize."
+            "Synthetic records only. Timeline facts were checked against their "
+            "original source records by a separate deterministic validator. "
+            "Medication discrepancies are flagged for clinician review. "
+            "This prototype is not clinical advice."
         )
         update_agent_request(
             request["request_id"],
