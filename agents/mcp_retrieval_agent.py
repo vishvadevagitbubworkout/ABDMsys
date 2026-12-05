@@ -25,7 +25,9 @@ async def _retrieve_with_mcp(patient_id: str) -> dict:
             "synthetic_hospitals": {
                 "transport": "stdio",
                 "command": sys.executable,
-                "args": [str(server_script)],
+                "args": ["-m", "services.mcp_hospital_server"],
+                "cwd": str(PROJECT_ROOT),
+                "env": {**os.environ, "PYTHONPATH": str(PROJECT_ROOT)},
             }
         }
     )
@@ -62,8 +64,9 @@ async def _retrieve_with_mcp(patient_id: str) -> dict:
     messages = response.get("messages", [])
     # Prefer the structured MCP tool result over an LLM-reconstructed answer.
     for message in reversed(messages):
+        message_name = getattr(message, "name", None)
         content = getattr(message, "content", None)
-        if isinstance(content, str):
+        if message_name == "get_patient_records" and isinstance(content, str):
             try:
                 decoded = json.loads(content)
             except json.JSONDecodeError:
@@ -72,7 +75,7 @@ async def _retrieve_with_mcp(patient_id: str) -> dict:
                 "records" in decoded or "error" in decoded
             ):
                 return decoded
-        if isinstance(content, list):
+        if message_name == "get_patient_records" and isinstance(content, list):
             for block in content:
                 if isinstance(block, dict) and isinstance(block.get("text"), str):
                     try:
