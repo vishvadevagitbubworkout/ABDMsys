@@ -109,6 +109,8 @@
         <div id="summary-grid" class="summary-grid"></div>
         <h2>Chronological summary</h2>
         <p id="summary-notice" class="notice"></p>
+        <div id="verification-panel" class="info-item" aria-live="polite"></div>
+        <div id="conflicts-panel" class="info-item" aria-live="polite" hidden></div>
         <div id="timeline" aria-live="polite"></div>
       </section>
     </main>
@@ -120,6 +122,8 @@
       const summaryPanel = document.querySelector("#retrieval-summary");
       const summaryGrid = document.querySelector("#summary-grid");
       const summaryNotice = document.querySelector("#summary-notice");
+      const verificationPanel = document.querySelector("#verification-panel");
+      const conflictsPanel = document.querySelector("#conflicts-panel");
       const timelineContainer = document.querySelector("#timeline");
       const categoryLabels = {
         visits: "Visits",
@@ -162,6 +166,24 @@
           summaryGrid.appendChild(item);
         }
         summaryNotice.textContent = data.summary_notice || "";
+        verificationPanel.textContent =
+          "Evidence verification: " + (data.verification_status || "not available");
+        conflictsPanel.hidden = !Array.isArray(data.medication_conflicts) ||
+          data.medication_conflicts.length === 0;
+        conflictsPanel.replaceChildren();
+        if (!conflictsPanel.hidden) {
+          const heading = document.createElement("strong");
+          heading.textContent = "Medication discrepancies — clinician review required";
+          conflictsPanel.appendChild(heading);
+          for (const conflict of data.medication_conflicts) {
+            const detail = document.createElement("p");
+            detail.textContent = conflict.medication + ": " +
+              conflict.records.map((record) =>
+                record.dosage + " (" + record.hospital + ", " + record.date + ")"
+              ).join(" versus ");
+            conflictsPanel.appendChild(detail);
+          }
+        }
         timelineContainer.replaceChildren();
         if (data.timeline.length === 0) {
           const empty = document.createElement("p");
