@@ -28,6 +28,7 @@ def reconcile_patient_records(result: dict) -> dict:
             medication_groups.setdefault(name, []).append({
                 "medication": record.get("medication_name"),
                 "dosage": dosage,
+                "date": record.get("start_date"),
                 "start_date": record.get("start_date"),
                 "hospital": record.get("hospital"),
                 "source_id": f"medications:{record.get('medication_id')}",
