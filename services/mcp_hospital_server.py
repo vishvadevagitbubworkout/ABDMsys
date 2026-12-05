@@ -13,7 +13,7 @@ from agents.patient_retrieval_agent import retrieve_patient_records_for_agent
 from services.patient_record_service import PatientRecordRetrievalError
 
 mcp = FastMCP("bharat-health-hospitals")
-PATIENT_ID_PATTERN = re.compile(r"SYN-\\d{4}\\Z")
+PATIENT_ID_PATTERN = re.compile(r"SYN-\d{4}\Z")
 
 
 @mcp.tool()
