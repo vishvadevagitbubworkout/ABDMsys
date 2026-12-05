@@ -1,0 +1,6 @@
+# Existing project uses Python standard library; these add the MCP-agent hackathon workflow.
+mcp>=1.12,<2
+langgraph>=0.6,<2
+langchain-core>=0.3,<2
+langchain-ollama>=0.3,<2
+langchain-mcp-adapters>=0.1,<1
