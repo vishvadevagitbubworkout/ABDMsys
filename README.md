@@ -1,20 +1,28 @@
 # Bharat Health Agent
 
+Clinician-facing prototype for retrieving synthetic patient records from three simulated hospitals and generating an evidence-linked chronological timeline.
+
+> **Prototype limitation:** All patient and hospital data are synthetic. This repository does not connect to real hospitals or ABDM and is not for clinical decision-making.
+
 ## Requirements
 
-- Python 3
-- A compatible patient dataset in `dataset/`
-- Ollama running locally with `rafw007/qwen35-claude-coder:4b` available
+- Python 3.11 or newer (Python 3.13 recommended)
+- Dataset under `dataset/` using the structure described below
+- Ollama running locally
+- Model `rafw007/qwen35-claude-coder:4b` available in Ollama
 
-No third-party Python packages are required. The summary is generated and
-cross-checked locally; patient records are not sent to an external service.
+Install the agent workflow dependencies:
 
-This repository intentionally excludes generated/synthetic data, data-generation
-scripts, validation reports, tests, backups, and local SQLite state.
+```powershell
+python -m pip install -r requirements.txt
+ollama pull rafw007/qwen35-claude-coder:4b
+```
+
+The existing dataset and record-validation services are reused. The API still uses the existing lightweight Python HTTP server; it was intentionally not migrated to FastAPI for this hackathon increment.
 
 ## Dataset layout
 
-Place the dataset outside Git control under `dataset/`, using this structure:
+Place the synthetic dataset outside Git control under `dataset/`:
 
 ```text
 dataset/
@@ -24,75 +32,108 @@ dataset/
   Hospital_C/
 ```
 
-Each hospital must provide the same record-category directories defined by
-`services/dataset_registry.py`. Patient profiles and records must use the
-`patient_id` and hospital fields expected by the retrieval service.
+Each hospital must provide the record-category directories and files defined by `services/dataset_registry.py`.
 
-## Local chronological summaries
+## Architecture added
 
-The UI retrieves the patient's records and makes one local Ollama call to
-select and check relevant source fields for a dated timeline. The application
-verifies each selected field exists in the cited source and renders its stored
-value directly, rather than displaying model-written clinical claims. It
-rejects invalid citations and groups records by their actual dates. Only the
-summary, source IDs, and record counts are returned or newly saved; raw records
-are not displayed in the UI or included in new API responses.
-
-The default model is `rafw007/qwen35-claude-coder:4b`. If needed, install it
-with Ollama and start the local Ollama service:
-
-```powershell
-ollama pull rafw007/qwen35-claude-coder:4b
+```text
+Clinician request
+   |
+   v
+LangGraph workflow
+   |
+   v
+Retrieval Agent (local Ollama + LangChain)
+   |
+   | invokes MCP tools
+   v
+MCP hospital server
+   |-- search_patient
+   |-- get_patient_records
+   |
+   v
+Existing dataset / retrieval / record validators
+   |
+   v
+Deterministic reconciliation
+   |
+   v
+Local Ollama clinical timeline selection
+   |
+   v
+Independent deterministic evidence guardrail
+   |-- source ID exists
+   |-- field/value matches source
+   |-- event date matches source
+   |-- hospital attribution matches source
+   |-- medication dosage differences are flagged
+   |
+   v
+Verified timeline returned to existing UI/API
 ```
 
-The first request can take several minutes while Ollama loads the model.
-After a summary, Ollama keeps the model loaded for 10 minutes to speed up
-subsequent requests; it uses local GPU/CPU memory during that time.
+The MCP server is started by the retrieval agent over stdio for each workflow request. The retrieval agent uses MCP tools rather than directly importing the hospital retrieval service. The MCP server itself reuses the existing retrieval service, so the dataset and validation logic are not duplicated.
 
-To select another model already installed in Ollama:
-
-```powershell
-$env:PATIENT_SUMMARY_MODEL = "your-model:tag"
-```
-
-Summaries are AI-generated and are not clinical advice. The fact-check uses the
-same local model, so it is a grounding aid rather than independent medical
-verification. Existing request history from earlier versions may still contain
-raw records in the local SQLite database.
+The Summary Agent currently consumes the retrieved and reconciled evidence. It does not need additional MCP calls for this prototype. The summary output remains a source-backed timeline rather than free-form clinical advice.
 
 ## Run
 
-From the project directory:
+Start Ollama, then from the repository root:
 
 ```powershell
-python backend\app.py
+python backend\\app.py
 ```
 
 Open <http://127.0.0.1:8000>.
 
-To use another port:
+To change the summary model:
 
 ```powershell
-$env:PATIENT_REQUESTS_PORT = "8001"
-python backend\app.py
+$env:PATIENT_SUMMARY_MODEL = "your-installed-model:tag"
 ```
+
+To change the retrieval agent model:
+
+```powershell
+$env:PATIENT_RETRIEVAL_MODEL = "your-installed-tool-capable-model:tag"
+```
+
+The configured model must support tool calling for the MCP retrieval agent. If the selected local model does not reliably call tools, the retrieval stage will fail rather than fabricate a result.
 
 ## API
 
-Create a retrieval request:
+Create a request:
 
-```text
+```http
 POST /api/requests
 Content-Type: application/json
 
-{"patient_id": "PATIENT-ID"}
+{"patient_id": "SYN-0001"}
 ```
 
 Fetch a request:
 
-```text
+```http
 GET /api/requests/{request_id}
 ```
 
-Requests and summaries are stored locally in `backend/requests.sqlite3`. This
-file is excluded from Git and is created automatically when the API starts.
+Requests are stored in `backend/requests.sqlite3`.
+
+## Testing
+
+Run the deterministic unit tests:
+
+```powershell
+python -m pytest
+```
+
+The current unit tests cover reconciliation and source-grounding guardrails. End-to-end MCP and Ollama integration still needs to be run locally with the dataset and model available.
+
+## Important limitations
+
+- The prototype does not implement real clinician authentication or ABDM consent artefacts. The current patient-ID check is a synthetic demo gate, not authorization.
+- Retrieval retries are bounded. They do not establish or bypass access permissions.
+- Medication dose differences are flagged for review; they are not automatically interpreted as errors or medication changes.
+- The final guardrail validates structured timeline facts against source records. It cannot prove that every free-text interpretation is clinically correct.
+- The same local model family is used for retrieval tool selection and summary fact selection. The independent final guardrail is deterministic Python, not a second medical LLM.
+- This prototype is not clinical advice and must not be used to make patient-care decisions.
