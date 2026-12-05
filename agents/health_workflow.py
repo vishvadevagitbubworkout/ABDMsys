@@ -13,6 +13,7 @@ from services.clinical_summarizer import (
     summarize_patient_records,
 )
 from services.summary_guardrail import verify_timeline
+from services.reconciliation import reconcile_patient_records
 
 
 MAX_SUMMARY_ATTEMPTS = 2
@@ -21,6 +22,7 @@ MAX_SUMMARY_ATTEMPTS = 2
 class HealthWorkflowState(TypedDict, total=False):
     patient_id: str
     retrieval_result: dict
+    reconciled_result: dict
     timeline: list
     verification: dict
     verification_feedback: list
@@ -37,12 +39,17 @@ def _retrieve(state: HealthWorkflowState) -> dict:
         return {"status": "failed", "error": str(error)}
 
 
+def _reconcile(state: HealthWorkflowState) -> dict:
+    reconciled = reconcile_patient_records(state["retrieval_result"])
+    return {"reconciled_result": reconciled, "status": "reconciled"}
+
+
 def _summarize(state: HealthWorkflowState) -> dict:
     attempt = state.get("summary_attempt", 0) + 1
     try:
         timeline = summarize_patient_records(
             state["patient_id"],
-            state["retrieval_result"],
+            state["reconciled_result"],
             MODEL,
             verification_feedback=state.get("verification_feedback"),
         )
@@ -94,6 +101,7 @@ def _after_verification(state: HealthWorkflowState) -> str:
 def _build_graph():
     graph = StateGraph(HealthWorkflowState)
     graph.add_node("retrieve", _retrieve)
+    graph.add_node("reconcile", _reconcile)
     graph.add_node("summarize", _summarize)
     graph.add_node("verify", _verify)
     graph.add_node("done", lambda state: {"status": "completed"})
@@ -102,8 +110,9 @@ def _build_graph():
     graph.add_conditional_edges(
         "retrieve",
         _after_retrieval,
-        {"summarize": "summarize", "failed": "failed"},
+        {"summarize": "reconcile", "failed": "failed"},
     )
+    graph.add_edge("reconcile", "summarize")
     graph.add_conditional_edges(
         "summarize",
         _after_summary,
