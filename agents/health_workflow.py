@@ -75,6 +75,14 @@ def _after_retrieval(state: HealthWorkflowState) -> str:
     return "summarize" if state.get("status") == "retrieved" else "failed"
 
 
+def _after_summary(state: HealthWorkflowState) -> str:
+    if state.get("status") == "summary_generated":
+        return "verify"
+    if state.get("summary_attempt", 0) < MAX_SUMMARY_ATTEMPTS:
+        return "summarize"
+    return "failed"
+
+
 def _after_verification(state: HealthWorkflowState) -> str:
     if state.get("verification", {}).get("verified"):
         return "done"
@@ -98,8 +106,8 @@ def _build_graph():
     )
     graph.add_conditional_edges(
         "summarize",
-        lambda state: "verify" if state.get("status") == "summary_generated" else "retry",
-        {"verify": "verify", "retry": "failed"},
+        _after_summary,
+        {"verify": "verify", "summarize": "summarize", "failed": "failed"},
     )
     graph.add_conditional_edges(
         "verify",
