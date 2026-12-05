@@ -144,7 +144,7 @@ class ClinicalSummaryError(Exception):
     """Raised when a grounded clinical timeline cannot be produced."""
 
 
-def summarize_patient_records(patient_id, result, model=MODEL):
+def summarize_patient_records(patient_id, result, model=MODEL, verification_feedback=None):
     evidence = _build_evidence(result)
     evidence = [item for item in evidence if item["facts"]]
     if not evidence:
@@ -170,7 +170,9 @@ def summarize_patient_records(patient_id, result, model=MODEL):
                     "or add medical advice. Cover the timeline across dates "
                     "without repeating duplicate facts. The application "
                     "will ensure every date with source records appears in "
-                    "the final timeline."
+                    "the final timeline. If verification feedback is supplied, avoid the "
+                    "specific invalid selection described there."
+                    + (" Verification feedback: " + json.dumps(verification_feedback) if verification_feedback else "")
                 ),
             },
             {
@@ -190,10 +192,7 @@ def summarize_patient_records(patient_id, result, model=MODEL):
         raise ClinicalSummaryError(
             "The local model returned no summary for the retrieved records"
         )
-    return [
-        {key: value for key, value in event.items() if key != "facts"}
-        for event in events
-    ]
+    return events
 
 
 def _build_selection_evidence(evidence):
